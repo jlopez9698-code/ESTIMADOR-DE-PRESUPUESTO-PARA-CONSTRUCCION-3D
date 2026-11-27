@@ -972,3 +972,1507 @@ footer {
   <div class="card">
     <div class="card-title-row">
       <h2>Resumen financiero preliminar</h2>
+      <span class="section-tag">Modelo Lineal</span>
+    </div>
+
+    <div class="metrics">
+      <div class="metric">
+        <span>Ubicación</span>
+        <strong id="outLocation">Santa Marta, Colombia</strong>
+      </div>
+      <div class="metric">
+        <span>Área construida (A)</span>
+        <strong id="outArea">120 m²</strong>
+      </div>
+      <div class="metric">
+        <span>Nivel seleccionado</span>
+        <strong id="outLevel">Sencillo</strong>
+      </div>
+      <div class="metric">
+        <span>Precio base / m² (P)</span>
+        <strong id="outPrice">$2.500.000</strong>
+      </div>
+    </div>
+
+    <div class="total">
+      <div class="total-top">
+        <span class="label">Presupuesto estimado total (T)</span>
+        <span class="badge" id="outExtraBadge">+19% adicionales</span>
+      </div>
+      <strong id="outTotal">$357.000.000</strong>
+      <p id="outBreakdown"></p>
+    </div>
+
+    <div class="formula-bar">
+      <span>Ecuación activa: <code id="liveFormula">T = (120 × 2.500.000) × (1 + 19/100)</code></span>
+      <span>Costo efectivo/m²: <strong id="outEffectiveM2">$2.975.000</strong></span>
+    </div>
+  </div>
+
+  <!-- Capítulos de obra -->
+  <div class="card">
+    <div class="card-title-row">
+      <h2>Distribución referencial del costo base</h2>
+      <span class="section-tag">10 Capítulos · 100%</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Capítulo de obra</th>
+            <th>Peso porcentual</th>
+            <th>Valor estimado (COP)</th>
+          </tr>
+        </thead>
+        <tbody id="chapters"></tbody>
+      </table>
+    </div>
+    <p class="hint">Porcentajes referenciales aplicados exclusivamente sobre el costo base (B = A × P).</p>
+  </div>
+
+  <!-- Comparación de escenarios -->
+  <div class="card">
+    <div class="card-title-row">
+      <h2>Comparación de escenarios por nivel</h2>
+      <span class="section-tag">Análisis</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Nivel de construcción</th>
+            <th>Precio/m²</th>
+            <th>Costo base (B)</th>
+            <th>Total con adicionales (T)</th>
+          </tr>
+        </thead>
+        <tbody id="comparison"></tbody>
+      </table>
+    </div>
+    <p class="hint">La fila resaltada corresponde al nivel activo (incluyendo cualquier ajuste manual al precio por m²).</p>
+  </div>
+</section>
+
+</div>
+</main>
+
+<footer>
+  Estimador Académico de Construcción 3D · Álgebra y Geometría Analítica Aplicada · Valores de referencia en Pesos Colombianos (COP)
+</footer>
+
+<script>
+(() => {
+  "use strict";
+
+  const defaultPrices = {
+    sencillo: 2500000,
+    moderado: 3500000,
+    lujo: 5000000
+  };
+
+  const levelNames = {
+    sencillo: "Sencillo",
+    moderado: "Moderado",
+    lujo: "Lujo"
+  };
+
+  const levelDescriptions = {
+    sencillo: {
+      title: "Especificación visual: Nivel Sencillo",
+      text: "Pañete claro tradicional, remate terracota, ventanería estándar en aluminio, puerta en madera y sendero frontal en concreto."
+    },
+    moderado: {
+      title: "Especificación visual: Nivel Moderado",
+      text: "Fachada contemporánea bicolor con zócalo en piedra gris, ventanería en aluminio oscuro con reflejo, balcones metálicos, voladizo de acceso y parqueadero."
+    },
+    lujo: {
+      title: "Especificación visual: Nivel Lujo",
+      text: "Estuco arquitectónico con listones de madera, ventanales panorámicos piso-techo, balcones en vidrio templado, doble puerta con luminarias, pérgola en cubierta y piscina."
+    }
+  };
+
+  const chapterData = [
+    ["Preliminares y cimentación", 10],
+    ["Estructura", 20],
+    ["Mampostería y pañetes", 12],
+    ["Cubierta e impermeabilización", 8],
+    ["Instalaciones eléctricas", 8],
+    ["Instalaciones hidrosanitarias", 8],
+    ["Pisos, enchapes y acabados", 18],
+    ["Carpinterías, puertas y ventanas", 8],
+    ["Pintura y detalles finales", 5],
+    ["Obras exteriores", 3]
+  ];
+
+  const $ = id => document.getElementById(id);
+  const canvas = $("scene");
+  const ctx = canvas.getContext("2d");
+
+  // Estado de cámara e interacción (con interpolación suave)
+  let yaw = 0.62;
+  let pitch = 0.44;
+  let zoom = 1.05;
+  let targetYaw = 0.62;
+  let targetPitch = 0.44;
+  let targetZoom = 1.05;
+
+  let lightMode = "day"; // day | sunset | night
+  let autoOrbit = false;
+  let trafficOn = true;
+  let dragging = false;
+  let lastX = 0;
+  let lastY = 0;
+  let animTime = 0;
+  let lastFrame = performance.now();
+
+  // Vehículos animados en la avenida y calle secundaria
+  const vehicles = [
+    { road: "avenue", dir: 1, pos: -8.5, lane: -3.55, speed: 1.55, color: "#2d4059", len: 1.12, wid: 0.56, h: 0.42 },
+    { road: "avenue", dir: 1, pos: 1.2, lane: -3.55, speed: 1.55, color: "#b89352", len: 1.22, wid: 0.58, h: 0.46 },
+    { road: "avenue", dir: -1, pos: 6.5, lane: -5.85, speed: 1.75, color: "#7f1d1d", len: 1.15, wid: 0.56, h: 0.43 },
+    { road: "avenue", dir: -1, pos: -3.0, lane: -5.85, speed: 1.75, color: "#e2e8f0", len: 1.10, wid: 0.55, h: 0.42 },
+    { road: "side", dir: 1, pos: -7.0, lane: 6.45, speed: 1.15, color: "#334155", len: 1.08, wid: 0.54, h: 0.41 }
+  ];
+
+  // Árboles urbanos (andenes, separador vial y esquinas)
+  const trees = [
+    // Separador central de la avenida
+    { x: -7.5, y: -4.7, scale: 0.95, type: "round", phase: 0.4 },
+    { x: -3.4, y: -4.7, scale: 1.05, type: "round", phase: 1.2 },
+    { x: 0.8, y: -4.7, scale: 0.98, type: "round", phase: 2.3 },
+    { x: 9.2, y: -4.7, scale: 0.96, type: "round", phase: 3.1 },
+    // Andén frontal
+    { x: -6.2, y: -2.42, scale: 0.92, type: "round", phase: 0.9 },
+    { x: -3.3, y: -2.42, scale: 0.84, type: "cypress", phase: 1.7 },
+    { x: 2.8, y: -2.42, scale: 0.88, type: "round", phase: 2.6 },
+    // Andén opuesto (al sur de la avenida)
+    { x: -6.8, y: -7.25, scale: 1.05, type: "round", phase: 0.2 },
+    { x: -1.8, y: -7.25, scale: 1.12, type: "round", phase: 1.9 },
+    { x: 2.5, y: -7.25, scale: 0.95, type: "round", phase: 2.8 },
+    // Andén de calle secundaria
+    { x: 4.05, y: 0.8, scale: 0.86, type: "round", phase: 0.7 },
+    { x: 4.05, y: 3.8, scale: 0.96, type: "round", phase: 2.1 },
+    { x: 7.75, y: -0.6, scale: 1.02, type: "round", phase: 1.5 },
+    { x: 7.75, y: 3.2, scale: 0.94, type: "cypress", phase: 3.4 },
+    // Entorno lateral izquierdo y trasero del lote
+    { x: -5.4, y: 1.4, scale: 1.08, type: "round", phase: 2.5 },
+    { x: -5.0, y: 4.1, scale: 1.0, type: "cypress", phase: 0.5 },
+    { x: -2.6, y: 4.4, scale: 0.92, type: "round", phase: 1.1 },
+    { x: 1.8, y: 4.4, scale: 0.96, type: "round", phase: 2.9 }
+  ];
+
+  // Postes de alumbrado público
+  const lamps = [
+    { x: -5.0, y: -2.55, armDir: [0, -1] },
+    { x: -0.9, y: -2.55, armDir: [0, -1] },
+    { x: 3.55, y: -2.55, armDir: [0, -1] },
+    { x: -4.2, y: -6.95, armDir: [0, 1] },
+    { x: 0.6, y: -6.95, armDir: [0, 1] },
+    { x: 4.2, y: 2.2, armDir: [1, 0] }
+  ];
+
+  const money = n => n.toLocaleString("es-CO", {
+    style: "currency",
+    currency: "COP",
+    maximumFractionDigits: 0
+  });
+
+  function selectedLevel() {
+    return document.querySelector('input[name="level"]:checked').value;
+  }
+
+  function getModel() {
+    const location = $("location").value.trim() || "Sin especificar";
+    const area = Math.max(20, Math.min(1000, Number($("area").value) || 120));
+    const floors = Number($("floors").value) || 1;
+    const shape = $("shape").value;
+    const level = selectedLevel();
+    const price = Math.max(0, Number($("unitPrice").value) || defaultPrices[level]);
+
+    const contingency = Math.max(0, Math.min(100, Number($("contingency").value) || 0));
+    const design = Math.max(0, Math.min(100, Number($("design").value) || 0));
+    const aiu = Math.max(0, Math.min(100, Number($("aiu").value) || 0));
+
+    const base = area * price;
+    const c = base * contingency / 100;
+    const d = base * design / 100;
+    const a = base * aiu / 100;
+    const extraPct = contingency + design + aiu;
+    const total = base + c + d + a;
+
+    return {
+      location, area, floors, shape, level, price,
+      contingency, design, aiu, extraPct, base, c, d, a, total
+    };
+  }
+
+  let currentModel = getModel();
+
+  function updateBudget(m) {
+    currentModel = m;
+    $("areaBadge").textContent = `${m.area.toLocaleString("es-CO")} m²`;
+    $("areaRange").value = m.area;
+
+    const spec = levelDescriptions[m.level];
+    $("levelSpec").innerHTML = `<strong>${spec.title}</strong>${spec.text}`;
+
+    const shapeLabel = m.shape === "rect" ? "Rectangular" : m.shape === "l" ? "En L" : "En U";
+    $("hudInfo").innerHTML =
+      `<strong>Nivel ${levelNames[m.level]} · ${shapeLabel}</strong>` +
+      `${m.area.toLocaleString("es-CO")} m² · ${m.floors} piso(s) · ${m.location}`;
+
+    $("outLocation").textContent = m.location;
+    $("outArea").textContent = `${m.area.toLocaleString("es-CO")} m²`;
+    $("outLevel").textContent = levelNames[m.level];
+    $("outPrice").textContent = money(m.price);
+    $("outTotal").textContent = money(m.total);
+    $("outExtraBadge").textContent = `+${m.extraPct.toLocaleString("es-CO")}% adicionales`;
+    $("outEffectiveM2").textContent = money(m.total / m.area);
+
+    $("outBreakdown").textContent =
+      `Costo base ${money(m.base)} + imprevistos (${m.contingency}%) ${money(m.c)} + diseño/estudios (${m.design}%) ${money(m.d)} + AIU (${m.aiu}%) ${money(m.a)}.`;
+
+    $("liveFormula").textContent =
+      `T = (${m.area.toLocaleString("es-CO")} × ${m.price.toLocaleString("es-CO")}) × (1 + ${m.extraPct}/100)`;
+
+    $("chapters").innerHTML = chapterData.map(([name, pct]) => `
+      <tr>
+        <td>${name}</td>
+        <td class="bar-cell">
+          <strong>${pct}%</strong>
+          <div class="bar-track"><div class="bar-fill" style="width:${pct * 4.2}%"></div></div>
+        </td>
+        <td>${money(m.base * pct / 100)}</td>
+      </tr>
+    `).join("");
+
+    $("comparison").innerHTML = Object.keys(defaultPrices).map(lvl => {
+      const unit = lvl === m.level ? m.price : defaultPrices[lvl];
+      const base = m.area * unit;
+      const total = base * (1 + m.extraPct / 100);
+      const cls = lvl === m.level ? ' class="active-row"' : "";
+      return `
+        <tr${cls}>
+          <td>${levelNames[lvl]}</td>
+          <td>${money(unit)}</td>
+          <td>${money(base)}</td>
+          <td>${money(total)}</td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  /* =========================================================================
+     MOTOR 3D ARQUITECTÓNICO EN CANVAS PURO (SIN DEPENDENCIAS EXTERNAS)
+     ========================================================================= */
+
+  function vecSub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+  function vecDot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function vecCross(a, b) {
+    return [
+      a[1] * b[2] - a[2] * b[1],
+      a[2] * b[0] - a[0] * b[2],
+      a[0] * b[1] - a[1] * b[0]
+    ];
+  }
+  function vecNorm(a) {
+    const l = Math.hypot(a[0], a[1], a[2]) || 1;
+    return [a[0] / l, a[1] / l, a[2] / l];
+  }
+
+  function hexToRgb(hex) {
+    const h = hex.replace("#", "");
+    return [
+      parseInt(h.slice(0, 2), 16),
+      parseInt(h.slice(2, 4), 16),
+      parseInt(h.slice(4, 6), 16)
+    ];
+  }
+
+  function shadeHex(hex, normal, sunDir, mode, emit = 0) {
+    const [r, g, b] = hexToRgb(hex);
+    const diff = Math.max(0, vecDot(normal, sunDir));
+    let amb, multR, multG, multB;
+
+    if (mode === "day") {
+      amb = 0.56;
+      const k = amb + diff * 0.48;
+      multR = k;
+      multG = k;
+      multB = k * 1.02;
+    } else if (mode === "sunset") {
+      amb = 0.42;
+      const k = amb + diff * 0.62;
+      multR = k * 1.12;
+      multG = k * 0.91;
+      multB = k * 0.78;
+    } else {
+      amb = 0.28;
+      const k = amb + diff * 0.24;
+      multR = k * 0.80;
+      multG = k * 0.88;
+      multB = k * 1.12;
+    }
+
+    if (emit > 0) {
+      multR = multR * (1 - emit) + emit;
+      multG = multG * (1 - emit) + emit;
+      multB = multB * (1 - emit) + emit;
+    }
+
+    const cr = Math.max(0, Math.min(255, Math.round(r * multR)));
+    const cg = Math.max(0, Math.min(255, Math.round(g * multG)));
+    const cb = Math.max(0, Math.min(255, Math.round(b * multB)));
+    return `rgb(${cr},${cg},${cb})`;
+  }
+
+  function createCamera(w, h) {
+    const dist = 19.5 / zoom;
+    const target = [0.2, -0.35, 1.05];
+    const eye = [
+      target[0] + dist * Math.cos(pitch) * Math.sin(yaw),
+      target[1] - dist * Math.cos(pitch) * Math.cos(yaw),
+      target[2] + dist * Math.sin(pitch)
+    ];
+
+    const forward = vecNorm(vecSub(target, eye));
+    const right = vecNorm(vecCross(forward, [0, 0, 1]));
+    const up = vecCross(right, forward);
+    const focal = Math.min(w, h) * 1.48;
+
+    function project(p) {
+      const v = vecSub(p, eye);
+      const cx = vecDot(v, right);
+      const cy = vecDot(v, up);
+      const cz = vecDot(v, forward);
+      const s = focal / Math.max(0.6, cz);
+      return {
+        x: w * 0.5 + cx * s,
+        y: h * 0.54 - cy * s,
+        depth: cz,
+        scale: s
+      };
+    }
+
+    return { eye, target, forward, right, up, focal, project };
+  }
+
+  function getSunDir(mode) {
+    if (mode === "day") return vecNorm([0.55, -0.45, 0.72]);
+    if (mode === "sunset") return vecNorm([0.85, -0.28, 0.28]);
+    return vecNorm([-0.35, -0.45, 0.82]);
+  }
+
+  function drawSky(w, h, mode) {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    if (mode === "day") {
+      g.addColorStop(0, "#bcd4ea");
+      g.addColorStop(0.45, "#e2ecf6");
+      g.addColorStop(1, "#edf1f5");
+    } else if (mode === "sunset") {
+      g.addColorStop(0, "#1c2a44");
+      g.addColorStop(0.38, "#5d4a66");
+      g.addColorStop(0.72, "#cf8459");
+      g.addColorStop(1, "#f2caa0");
+    } else {
+      g.addColorStop(0, "#081020");
+      g.addColorStop(0.55, "#111f38");
+      g.addColorStop(1, "#1c2d4a");
+    }
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+
+    // Estrellas en modo noche o nubes suaves en día/atardecer
+    if (mode === "night") {
+      ctx.fillStyle = "rgba(255, 250, 230, 0.65)";
+      for (let i = 0; i < 36; i++) {
+        const sx = ((i * 197.3) % 1000) / 1000 * w;
+        const sy = ((i * 89.7) % 1000) / 1000 * (h * 0.36);
+        const r = (i % 3 === 0) ? 1.4 : 0.9;
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      ctx.save();
+      ctx.fillStyle = mode === "day" ? "rgba(255,255,255,0.42)" : "rgba(255,220,185,0.22)";
+      const drift = (animTime * 8) % (w + 260);
+      for (let i = 0; i < 3; i++) {
+        const cx = ((drift + i * 320) % (w + 260)) - 130;
+        const cy = 42 + i * 28;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 62, 16, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx + 34, cy - 6, 42, 14, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function fillPoly(pts2d, fill, stroke = null, lineWidth = 1) {
+    ctx.beginPath();
+    for (let i = 0; i < pts2d.length; i++) {
+      if (i === 0) ctx.moveTo(pts2d[i].x, pts2d[i].y);
+      else ctx.lineTo(pts2d[i].x, pts2d[i].y);
+    }
+    ctx.closePath();
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lineWidth;
+      ctx.stroke();
+    }
+  }
+
+  function drawQuad3D(cam, p0, p1, p2, p3, fill, stroke = null, lw = 0.8) {
+    const pts = [cam.project(p0), cam.project(p1), cam.project(p2), cam.project(p3)];
+    if (pts.some(p => p.depth < 0.7)) return;
+    fillPoly(pts, fill, stroke, lw);
+  }
+
+  // Paletas arquitectónicas por nivel de construcción
+  function getLevelPalette(level) {
+    if (level === "sencillo") {
+      return {
+        wall: "#e9e1d2",
+        wallAccent: "#ddd3c0",
+        plinth: "#a7a298",
+        roof: "#d8cfc2",
+        fascia: "#b5694e",
+        frame: "#9aa5b1",
+        glassDay: "#7ea8be",
+        glassSunset: "#c69273",
+        glassNight: "#f7c96e",
+        door: "#7a4e32",
+        doorFrame: "#5a3822",
+        slab: "#cbc2b2",
+        stroke: "rgba(55, 65, 81, 0.28)"
+      };
+    }
+    if (level === "moderado") {
+      return {
+        wall: "#eef1f4",
+        wallAccent: "#dfe5ec",
+        plinth: "#596574",
+        roof: "#cfd7df",
+        fascia: "#334155",
+        frame: "#2b3646",
+        glassDay: "#4d7d99",
+        glassSunset: "#94747e",
+        glassNight: "#ffd77a",
+        door: "#4d3222",
+        doorFrame: "#241913",
+        slab: "#cbd5e1",
+        stroke: "rgba(30, 41, 59, 0.30)"
+      };
+    }
+    return {
+      wall: "#f5f3ee",
+      wallAccent: "#ebe7de",
+      plinth: "#363e4a",
+      wood: "#a36c3e",
+      woodDark: "#7a4d28",
+      roof: "#e2ded5",
+      fascia: "#1e293b",
+      frame: "#161e2b",
+      glassDay: "#3a6e8c",
+      glassSunset: "#8f6f76",
+      glassNight: "#ffe08c",
+      door: "#5e3b22",
+      doorFrame: "#1f2937",
+      slab: "#dad4c8",
+      stroke: "rgba(15, 23, 42, 0.28)"
+    };
+  }
+
+  // Dibuja ventana arquitectónica detallada sobre un plano de muro
+  function drawWindowOnWall(cam, origin, uAxis, vAxis, u0, u1, z0, z1, pal, level, mode, isLarge) {
+    const pt = (u, z) => [
+      origin[0] + uAxis[0] * u + vAxis[0] * 0.014,
+      origin[1] + uAxis[1] * u + vAxis[1] * 0.014,
+      z
+    ];
+    const ptIn = (u, z) => [
+      origin[0] + uAxis[0] * u + vAxis[0] * 0.018,
+      origin[1] + uAxis[1] * u + vAxis[1] * 0.018,
+      z
+    ];
+
+    const fw = level === "lujo" ? 0.025 : 0.036;
+    // Marco exterior
+    drawQuad3D(cam, pt(u0, z0), pt(u1, z0), pt(u1, z1), pt(u0, z1), pal.frame);
+
+    // Vidrio con iluminación según hora del día
+    const glassCol = mode === "night"
+      ? pal.glassNight
+      : mode === "sunset"
+        ? pal.glassSunset
+        : pal.glassDay;
+
+    drawQuad3D(
+      cam,
+      ptIn(u0 + fw, z0 + fw),
+      ptIn(u1 - fw, z0 + fw),
+      ptIn(u1 - fw, z1 - fw),
+      ptIn(u0 + fw, z1 - fw),
+      glassCol
+    );
+
+    // Reflejo diagonal en el cristal (día / atardecer) o brillo cálido interior (noche)
+    if (mode !== "night") {
+      const midU = u0 + (u1 - u0) * 0.35;
+      const midU2 = u0 + (u1 - u0) * 0.58;
+      drawQuad3D(
+        cam,
+        ptIn(midU, z0 + fw),
+        ptIn(midU2, z0 + fw),
+        ptIn(Math.min(u1 - fw, midU2 + 0.14), z1 - fw),
+        ptIn(Math.min(u1 - fw, midU + 0.14), z1 - fw),
+        "rgba(255, 255, 255, 0.24)"
+      );
+    } else {
+      drawQuad3D(
+        cam,
+        ptIn(u0 + fw + 0.02, z0 + fw + 0.02),
+        ptIn(u1 - fw - 0.02, z0 + fw + 0.02),
+        ptIn(u1 - fw - 0.02, z0 + (z1 - z0) * 0.55),
+        ptIn(u0 + fw + 0.02, z0 + (z1 - z0) * 0.55),
+        "rgba(255, 245, 200, 0.38)"
+      );
+    }
+
+    // Divisiones (parteluces) según nivel
+    const divCount = level === "lujo" ? (isLarge ? 3 : 2) : (level === "moderado" ? 2 : 1);
+    for (let i = 1; i < divCount; i++) {
+      const um = u0 + ((u1 - u0) * i) / divCount;
+      drawQuad3D(
+        cam,
+        ptIn(um - 0.012, z0 + fw),
+        ptIn(um + 0.012, z0 + fw),
+        ptIn(um + 0.012, z1 - fw),
+        ptIn(um - 0.012, z1 - fw),
+        pal.frame
+      );
+    }
+
+    // Alféizar inferior (sill)
+    if (level !== "lujo") {
+      const sillExt = 0.04;
+      drawQuad3D(
+        cam,
+        [origin[0] + uAxis[0] * (u0 - 0.02) + vAxis[0] * sillExt, origin[1] + uAxis[1] * (u0 - 0.02) + vAxis[1] * sillExt, z0 - 0.02],
+        [origin[0] + uAxis[0] * (u1 + 0.02) + vAxis[0] * sillExt, origin[1] + uAxis[1] * (u1 + 0.02) + vAxis[1] * sillExt, z0 - 0.02],
+        [origin[0] + uAxis[0] * (u1 + 0.02) + vAxis[0] * sillExt, origin[1] + uAxis[1] * (u1 + 0.02) + vAxis[1] * sillExt, z0 + 0.018],
+        [origin[0] + uAxis[0] * (u0 - 0.02) + vAxis[0] * sillExt, origin[1] + uAxis[1] * (u0 - 0.02) + vAxis[1] * sillExt, z0 + 0.018],
+        pal.slab
+      );
+    }
+  }
+
+  // Dibuja puerta principal según el nivel de vivienda
+  function drawDoorOnWall(cam, origin, uAxis, vAxis, uCenter, zBase, pal, level, mode) {
+    const pt = (u, z, off = 0.016) => [
+      origin[0] + uAxis[0] * u + vAxis[0] * off,
+      origin[1] + uAxis[1] * u + vAxis[1] * off,
+      z
+    ];
+
+    const halfW = level === "lujo" ? 0.34 : level === "moderado" ? 0.24 : 0.18;
+    const h = level === "lujo" ? 0.84 : level === "moderado" ? 0.78 : 0.72;
+    const u0 = uCenter - halfW;
+    const u1 = uCenter + halfW;
+
+    // Marco
+    drawQuad3D(cam, pt(u0 - 0.03, zBase), pt(u1 + 0.03, zBase), pt(u1 + 0.03, zBase + h + 0.03), pt(u0 - 0.03, zBase + h + 0.03), pal.doorFrame);
+
+    // Hoja de puerta
+    drawQuad3D(cam, pt(u0, zBase, 0.02), pt(u1, zBase, 0.02), pt(u1, zBase + h, 0.02), pt(u0, zBase + h, 0.02), pal.door);
+
+    if (level === "sencillo") {
+      // Pequeña mirilla y manija
+      drawQuad3D(cam, pt(uCenter - 0.06, zBase + h * 0.62, 0.024), pt(uCenter + 0.06, zBase + h * 0.62, 0.024), pt(uCenter + 0.06, zBase + h * 0.80, 0.024), pt(uCenter - 0.06, zBase + h * 0.80, 0.024), mode === "night" ? "#ffd77a" : "#9ec2d4");
+      drawQuad3D(cam, pt(u1 - 0.05, zBase + h * 0.45, 0.028), pt(u1 - 0.02, zBase + h * 0.45, 0.028), pt(u1 - 0.02, zBase + h * 0.51, 0.028), pt(u1 - 0.05, zBase + h * 0.51, 0.028), "#d4b47c");
+    } else if (level === "moderado") {
+      // Franja de vidrio lateral (sidelight) y manija vertical
+      const sideCol = mode === "night" ? "#ffe08c" : "#77a5be";
+      drawQuad3D(cam, pt(u1 - 0.10, zBase + 0.05, 0.025), pt(u1 - 0.02, zBase + 0.05, 0.025), pt(u1 - 0.02, zBase + h - 0.05, 0.025), pt(u1 - 0.10, zBase + h - 0.05, 0.025), sideCol);
+      drawQuad3D(cam, pt(u1 - 0.15, zBase + h * 0.36, 0.028), pt(u1 - 0.13, zBase + h * 0.36, 0.028), pt(u1 - 0.13, zBase + h * 0.60, 0.028), pt(u1 - 0.15, zBase + h * 0.60, 0.028), "#cbd5e1");
+    } else {
+      // Lujo: doble hoja pivotante + franjas de madera + luminarias laterales
+      drawQuad3D(cam, pt(uCenter - 0.01, zBase, 0.025), pt(uCenter + 0.01, zBase, 0.025), pt(uCenter + 0.01, zBase + h, 0.025), pt(uCenter - 0.01, zBase + h, 0.025), "#1f2937");
+      const glassStrip = mode === "night" ? "#ffe396" : "#6495b3";
+      drawQuad3D(cam, pt(u0 + 0.04, zBase + 0.06, 0.025), pt(u0 + 0.10, zBase + 0.06, 0.025), pt(u0 + 0.10, zBase + h - 0.06, 0.025), pt(u0 + 0.04, zBase + h - 0.06, 0.025), glassStrip);
+      drawQuad3D(cam, pt(u1 - 0.10, zBase + 0.06, 0.025), pt(u1 - 0.04, zBase + 0.06, 0.025), pt(u1 - 0.04, zBase + h - 0.06, 0.025), pt(u1 - 0.10, zBase + h - 0.06, 0.025), glassStrip);
+      // Manijas doradas largas
+      drawQuad3D(cam, pt(uCenter - 0.05, zBase + h * 0.32, 0.03), pt(uCenter - 0.03, zBase + h * 0.32, 0.03), pt(uCenter - 0.03, zBase + h * 0.66, 0.03), pt(uCenter - 0.05, zBase + h * 0.66, 0.03), "#d4b47c");
+      drawQuad3D(cam, pt(uCenter + 0.03, zBase + h * 0.32, 0.03), pt(uCenter + 0.05, zBase + h * 0.32, 0.03), pt(uCenter + 0.05, zBase + h * 0.66, 0.03), pt(uCenter + 0.03, zBase + h * 0.66, 0.03), "#d4b47c");
+      // Apliques luminosos laterales
+      const glow = mode !== "day" ? "#ffdf85" : "#d4b47c";
+      drawQuad3D(cam, pt(u0 - 0.11, zBase + h * 0.62, 0.03), pt(u0 - 0.07, zBase + h * 0.62, 0.03), pt(u0 - 0.07, zBase + h * 0.78, 0.03), pt(u0 - 0.11, zBase + h * 0.78, 0.03), glow);
+      drawQuad3D(cam, pt(u1 + 0.07, zBase + h * 0.62, 0.03), pt(u1 + 0.11, zBase + h * 0.62, 0.03), pt(u1 + 0.11, zBase + h * 0.78, 0.03), pt(u1 + 0.07, zBase + h * 0.78, 0.03), glow);
+    }
+  }
+
+  // Genera primitivas ordenables para una caja 3D genérica
+  function pushBox(list, cam, sunDir, mode, x0, y0, z0, x1, y1, z1, colors, stroke = null, detailFn = null) {
+    const faces = [
+      { n: [0, -1, 0], col: colors.front || colors.side, pts: [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], id: "front" },
+      { n: [0, 1, 0],  col: colors.back || colors.side,  pts: [[x1, y1, z0], [x0, y1, z0], [x0, y1, z1], [x1, y1, z1]], id: "back" },
+      { n: [-1, 0, 0], col: colors.left || colors.side,  pts: [[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]], id: "left" },
+      { n: [1, 0, 0],  col: colors.right || colors.side, pts: [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]], id: "right" },
+      { n: [0, 0, 1],  col: colors.top || colors.side,   pts: [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], id: "top" }
+    ];
+
+    for (const f of faces) {
+      if (!f.col) continue;
+      const cx = (f.pts[0][0] + f.pts[1][0] + f.pts[2][0] + f.pts[3][0]) * 0.25;
+      const cy = (f.pts[0][1] + f.pts[1][1] + f.pts[2][1] + f.pts[3][1]) * 0.25;
+      const cz = (f.pts[0][2] + f.pts[1][2] + f.pts[2][2] + f.pts[3][2]) * 0.25;
+
+      const toCam = vecSub(cam.eye, [cx, cy, cz]);
+      if (vecDot(f.n, toCam) <= 0.001) continue;
+
+      const projPts = f.pts.map(p => cam.project(p));
+      if (projPts.some(p => p.depth < 0.7)) continue;
+
+      const depth = vecDot(vecSub([cx, cy, cz], cam.eye), cam.forward);
+      const fill = colors.raw ? f.col : shadeHex(f.col, f.n, sunDir, mode, colors.emit || 0);
+
+      list.push({
+        depth,
+        draw: () => {
+          fillPoly(projPts, fill, stroke, 0.75);
+          if (detailFn) detailFn(f.id, f.n);
+        }
+      });
+    }
+  }
+
+  // Genera un árbol 3D estilizado
+  function pushTree(list, cam, sunDir, mode, tree) {
+    const sway = Math.sin(animTime * 1.4 + tree.phase) * 0.035;
+    const zBase = 0.08;
+    const s = tree.scale;
+    const tx = tree.x;
+    const ty = tree.y;
+
+    const depth = vecDot(vecSub([tx, ty, zBase + 0.8 * s], cam.eye), cam.forward);
+
+    list.push({
+      depth,
+      draw: () => {
+        // Sombra suave en el suelo
+        const shCenter = cam.project([tx + 0.16 * s, ty + 0.14 * s, zBase + 0.01]);
+        if (shCenter.depth < 0.7) return;
+        ctx.save();
+        ctx.fillStyle = mode === "night" ? "rgba(5, 10, 20, 0.35)" : "rgba(15, 23, 42, 0.18)";
+        ctx.beginPath();
+        ctx.ellipse(shCenter.x, shCenter.y, shCenter.scale * 0.44 * s, shCenter.scale * 0.24 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Tronco
+        const pBot = cam.project([tx, ty, zBase]);
+        const pTop = cam.project([tx + sway * 0.5, ty, zBase + 0.62 * s]);
+        ctx.strokeStyle = mode === "night" ? "#3b2c20" : "#6b4f38";
+        ctx.lineWidth = Math.max(2, pBot.scale * 0.11 * s);
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(pBot.x, pBot.y);
+        ctx.lineTo(pTop.x, pTop.y);
+        ctx.stroke();
+
+        // Copa multicapa
+        const crownCol1 = shadeHex(tree.type === "cypress" ? "#365c44" : "#447349", [0, -0.3, 0.9], sunDir, mode);
+        const crownCol2 = shadeHex(tree.type === "cypress" ? "#477557" : "#5a8f58", [0.4, -0.4, 0.85], sunDir, mode);
+        const crownCol3 = shadeHex("#76ab69", [0.6, -0.4, 0.95], sunDir, mode);
+
+        if (tree.type === "cypress") {
+          const tiers = [
+            { z: 0.72, r: 0.30, c: crownCol1 },
+            { z: 1.05, r: 0.24, c: crownCol2 },
+            { z: 1.36, r: 0.16, c: crownCol3 }
+          ];
+          for (const t of tiers) {
+            const p = cam.project([tx + sway, ty, zBase + t.z * s]);
+            ctx.fillStyle = t.c;
+            ctx.beginPath();
+            ctx.ellipse(p.x, p.y, p.scale * t.r * s, p.scale * t.r * 1.35 * s, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else {
+          const puffs = [
+            { dx: -0.18, dy: 0.08, dz: 0.78, r: 0.34, c: crownCol1 },
+            { dx: 0.18,  dy: 0.05, dz: 0.82, r: 0.32, c: crownCol1 },
+            { dx: 0.0,   dy: -0.1, dz: 0.96, r: 0.38, c: crownCol2 },
+            { dx: 0.10,  dy: -0.08, dz: 1.12, r: 0.26, c: crownCol3 }
+          ];
+          for (const pf of puffs) {
+            const p = cam.project([tx + pf.dx * s + sway, ty + pf.dy * s, zBase + pf.dz * s]);
+            ctx.fillStyle = pf.c;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, Math.max(2, p.scale * pf.r * s), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+    });
+  }
+
+  // Poste de alumbrado público con luminaria encendida en atardecer/noche
+  function pushLamp(list, cam, mode, lamp) {
+    const zBase = 0.08;
+    const h = 1.65;
+    const depth = vecDot(vecSub([lamp.x, lamp.y, zBase + h * 0.5], cam.eye), cam.forward);
+
+    list.push({
+      depth,
+      draw: () => {
+        const p0 = cam.project([lamp.x, lamp.y, zBase]);
+        const p1 = cam.project([lamp.x, lamp.y, zBase + h]);
+        const pArm = cam.project([lamp.x + lamp.armDir[0] * 0.42, lamp.y + lamp.armDir[1] * 0.42, zBase + h + 0.04]);
+        if (p0.depth < 0.7 || p1.depth < 0.7) return;
+
+        ctx.strokeStyle = mode === "night" ? "#475569" : "#334155";
+        ctx.lineWidth = Math.max(1.5, p0.scale * 0.055);
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.lineTo(pArm.x, pArm.y);
+        ctx.stroke();
+
+        // Cabezal
+        ctx.fillStyle = mode === "day" ? "#cbd5e1" : "#ffe699";
+        ctx.beginPath();
+        ctx.arc(pArm.x, pArm.y, Math.max(2, pArm.scale * 0.075), 0, Math.PI * 2);
+        ctx.fill();
+
+        // Halo de luz cálida en atardecer y noche
+        if (mode !== "day") {
+          const haloR = pArm.scale * (mode === "night" ? 0.65 : 0.35);
+          const grad = ctx.createRadialGradient(pArm.x, pArm.y, 1, pArm.x, pArm.y, haloR);
+          grad.addColorStop(0, mode === "night" ? "rgba(255, 226, 140, 0.52)" : "rgba(255, 215, 130, 0.28)");
+          grad.addColorStop(1, "rgba(255, 226, 140, 0)");
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(pArm.x, pArm.y, haloR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    });
+  }
+
+  // Vehículo 3D estilizado (en avenida o estacionado en el lote)
+  function pushCar(list, cam, sunDir, mode, cx, cy, z0, length, width, height, axis, dir, color) {
+    const hx = axis === "x" ? length * 0.5 : width * 0.5;
+    const hy = axis === "x" ? width * 0.5 : length * 0.5;
+
+    // Carrocería inferior
+    pushBox(
+      list, cam, sunDir, mode,
+      cx - hx, cy - hy, z0 + 0.06,
+      cx + hx, cy + hy, z0 + height * 0.58,
+      { side: color, top: color },
+      "rgba(15,23,42,0.3)"
+    );
+
+    // Cabina superior
+    const chx = axis === "x" ? hx * 0.54 : hx * 0.84;
+    const chy = axis === "x" ? hy * 0.84 : hy * 0.54;
+    pushBox(
+      list, cam, sunDir, mode,
+      cx - chx, cy - chy, z0 + height * 0.58,
+      cx + chx, cy + chy, z0 + height,
+      { side: "#3b526b", top: color },
+      "rgba(15,23,42,0.28)"
+    );
+
+    // Faros encendidos en atardecer / noche
+    if (mode !== "day" && dir !== 0) {
+      const fx = axis === "x" ? cx + dir * (hx + 0.02) : cx;
+      const fy = axis === "x" ? cy : cy + dir * (hy + 0.02);
+      const bx = axis === "x" ? cx - dir * (hx + 0.02) : cx;
+      const by = axis === "x" ? cy : cy - dir * (hy + 0.02);
+
+      const dF = vecDot(vecSub([fx, fy, z0 + 0.16], cam.eye), cam.forward);
+      list.push({
+        depth: dF - 0.05,
+        draw: () => {
+          const pf = cam.project([fx, fy, z0 + 0.16]);
+          const pb = cam.project([bx, by, z0 + 0.16]);
+          if (pf.depth > 0.7) {
+            const g = ctx.createRadialGradient(pf.x, pf.y, 1, pf.x, pf.y, pf.scale * 0.34);
+            g.addColorStop(0, "rgba(255, 248, 210, 0.85)");
+            g.addColorStop(1, "rgba(255, 248, 210, 0)");
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(pf.x, pf.y, pf.scale * 0.34, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          if (pb.depth > 0.7) {
+            ctx.fillStyle = "rgba(239, 68, 68, 0.85)";
+            ctx.beginPath();
+            ctx.arc(pb.x, pb.y, Math.max(1.8, pb.scale * 0.065), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      });
+    }
+  }
+
+  // Capa base urbana: avenidas, calle secundaria, separador, pasos peatonales, andenes y lote
+  function drawUrbanGround(cam, sunDir, mode, m, houseBounds) {
+    const upN = [0, 0, 1];
+    const groundCol = shadeHex("#9eb196", upN, sunDir, mode);
+    const asphaltCol = shadeHex("#363f4d", upN, sunDir, mode);
+    const sidewalkCol = shadeHex("#d8d3c9", upN, sunDir, mode);
+    const curbCol = shadeHex("#9ea4ad", [0, -1, 0], sunDir, mode);
+    const medianCol = shadeHex("#5f8758", upN, sunDir, mode);
+    const lawnCol = shadeHex(m.level === "lujo" ? "#5d8b56" : m.level === "moderado" ? "#68915f" : "#78996c", upN, sunDir, mode);
+    const pathCol = shadeHex(m.level === "lujo" ? "#d9d2c5" : m.level === "moderado" ? "#c9c4ba" : "#b9b4aa", upN, sunDir, mode);
+    const lineWhite = mode === "night" ? "rgba(226,232,240,0.55)" : "rgba(255,255,255,0.82)";
+    const lineYellow = mode === "night" ? "rgba(234,179,8,0.55)" : "rgba(234,179,8,0.85)";
+
+    // Terreno general extendido
+    drawQuad3D(cam, [-11, -9.2, -0.02], [11, -9.2, -0.02], [11, 7.2, -0.02], [-11, 7.2, -0.02], groundCol);
+
+    // Avenida principal (Eje X, Y: -6.7 a -2.75)
+    drawQuad3D(cam, [-11, -6.7, 0], [11, -6.7, 0], [11, -2.75, 0], [-11, -2.75, 0], asphaltCol);
+
+    // Calle secundaria perpendicular (Eje Y, X: 4.45 a 7.25)
+    drawQuad3D(cam, [4.45, -9.2, 0.002], [7.25, -9.2, 0.002], [7.25, 7.2, 0.002], [4.45, 7.2, 0.002], asphaltCol);
+
+    // Separador vial central de la avenida (tramo izquierdo y tramo derecho tras intersección)
+    drawQuad3D(cam, [-10.5, -4.92, 0.07], [3.3, -4.92, 0.07], [3.3, -4.48, 0.07], [-10.5, -4.48, 0.07], medianCol, curbCol, 0.9);
+    drawQuad3D(cam, [8.1, -4.92, 0.07], [10.8, -4.92, 0.07], [10.8, -4.48, 0.07], [8.1, -4.48, 0.07], medianCol, curbCol, 0.9);
+
+    // Demarcación vial: líneas punteadas en avenida
+    for (let x = -10.2; x <= 2.8; x += 1.4) {
+      drawQuad3D(cam, [x, -3.65, 0.01], [x + 0.65, -3.65, 0.01], [x + 0.65, -3.57, 0.01], [x, -3.57, 0.01], lineWhite);
+      drawQuad3D(cam, [x, -5.85, 0.01], [x + 0.65, -5.85, 0.01], [x + 0.65, -5.77, 0.01], [x, -5.77, 0.01], lineWhite);
+    }
+
+    // Línea amarilla central en calle secundaria
+    for (let y = -1.5; y <= 6.2; y += 1.3) {
+      drawQuad3D(cam, [5.81, y, 0.01], [5.89, y, 0.01], [5.89, y + 0.62, 0.01], [5.81, y + 0.62, 0.01], lineYellow);
+    }
+
+    // Pasos peatonales (cebras) en la esquina
+    for (let y = -6.4; y <= -3.0; y += 0.45) {
+      if (y > -5.05 && y < -4.4) continue;
+      drawQuad3D(cam, [3.65, y, 0.01], [4.25, y, 0.01], [4.25, y + 0.22, 0.01], [3.65, y + 0.22, 0.01], lineWhite);
+    }
+    for (let x = 4.72; x <= 7.0; x += 0.44) {
+      drawQuad3D(cam, [x, -2.58, 0.01], [x + 0.22, -2.58, 0.01], [x + 0.22, -1.98, 0.01], [x, -1.98, 0.01], lineWhite);
+    }
+
+    // Andenes (manzana principal, frente opuesto y costado derecho)
+    // Manzana principal
+    drawQuad3D(cam, [-11, -2.75, 0.08], [4.45, -2.75, 0.08], [4.45, 7.2, 0.08], [-11, 7.2, 0.08], sidewalkCol, "rgba(71,85,105,0.22)", 0.8);
+    // Borde visible (sardinel / bordillo) del andén principal
+    drawQuad3D(cam, [-11, -2.75, 0], [4.45, -2.75, 0], [4.45, -2.75, 0.08], [-11, -2.75, 0.08], curbCol);
+    drawQuad3D(cam, [4.45, -2.75, 0], [4.45, 7.2, 0], [4.45, 7.2, 0.08], [4.45, -2.75, 0.08], curbCol);
+
+    // Andén opuesto al sur de la avenida
+    drawQuad3D(cam, [-11, -9.2, 0.08], [4.45, -9.2, 0.08], [4.45, -6.7, 0.08], [-11, -6.7, 0.08], sidewalkCol, "rgba(71,85,105,0.2)", 0.7);
+    drawQuad3D(cam, [-11, -6.7, 0], [4.45, -6.7, 0], [4.45, -6.7, 0.08], [-11, -6.7, 0.08], curbCol);
+
+    // Andén al este de la calle secundaria
+    drawQuad3D(cam, [7.25, -2.75, 0.08], [11, -2.75, 0.08], [11, 7.2, 0.08], [7.25, 7.2, 0.08], sidewalkCol, "rgba(71,85,105,0.2)", 0.7);
+    drawQuad3D(cam, [7.25, -2.75, 0], [7.25, 7.2, 0], [7.25, 7.2, 0.08], [7.25, -2.75, 0.08], curbCol);
+    drawQuad3D(cam, [7.25, -9.2, 0.08], [11, -9.2, 0.08], [11, -6.7, 0.08], [7.25, -6.7, 0.08], sidewalkCol);
+
+    // Lote del proyecto (Predio verde en esquina)
+    const lx0 = -4.2, lx1 = 3.75, ly0 = -1.95, ly1 = 4.6;
+    drawQuad3D(cam, [lx0, ly0, 0.095], [lx1, ly0, 0.095], [lx1, ly1, 0.095], [lx0, ly1, 0.095], lawnCol, "rgba(51,65,85,0.28)", 1);
+
+    // Sendero de acceso desde el andén hasta la puerta principal
+    const doorX = houseBounds.doorX;
+    const pathW = m.level === "lujo" ? 0.55 : m.level === "moderado" ? 0.42 : 0.34;
+    drawQuad3D(
+      cam,
+      [doorX - pathW, -2.74, 0.102],
+      [doorX + pathW, -2.74, 0.102],
+      [doorX + pathW, houseBounds.y0 + 0.05, 0.102],
+      [doorX - pathW, houseBounds.y0 + 0.05, 0.102],
+      pathCol
+    );
+
+    // Huella vehicular (garaje / acceso) en Moderado y Lujo
+    if (m.level !== "sencillo") {
+      const dx0 = 2.15, dx1 = 3.45;
+      drawQuad3D(cam, [dx0, -2.74, 0.101], [dx1, -2.74, 0.101], [dx1, 0.75, 0.101], [dx0, 0.75, 0.101], shadeHex("#b8b4aa", upN, sunDir, mode));
+    }
+
+    // Piscina con deck de madera en el patio posterior (solo Nivel Lujo)
+    if (m.level === "lujo") {
+      const px0 = -3.45, px1 = -0.65, py0 = Math.max(houseBounds.y1 + 0.35, 2.75), py1 = 4.25;
+      if (py1 - py0 > 0.75) {
+        // Deck madera
+        drawQuad3D(cam, [px0 - 0.28, py0 - 0.22, 0.105], [px1 + 0.28, py0 - 0.22, 0.105], [px1 + 0.28, py1 + 0.2, 0.105], [px0 - 0.28, py1 + 0.2, 0.105], shadeHex("#9c6b41", upN, sunDir, mode));
+        // Agua turquesa iluminada
+        const waterCol = mode === "night" ? "#1bb3c8" : shadeHex("#38b6cf", upN, sunDir, mode);
+        drawQuad3D(cam, [px0, py0, 0.11], [px1, py0, 0.11], [px1, py1, 0.11], [px0, py1, 0.11], waterCol, "#e2e8f0", 1.1);
+        // Destello animado sobre el agua
+        const wave = Math.sin(animTime * 2.2) * 0.16;
+        drawQuad3D(
+          cam,
+          [px0 + 0.35 + wave, py0 + 0.22, 0.115],
+          [px0 + 1.05 + wave, py0 + 0.22, 0.115],
+          [px0 + 1.15 + wave, py0 + 0.30, 0.115],
+          [px0 + 0.45 + wave, py0 + 0.30, 0.115],
+          "rgba(255, 255, 255, 0.35)"
+        );
+      }
+    }
+
+    // Sombra proyectada de la vivienda sobre el lote
+    const shOffX = mode === "sunset" ? -0.95 : -0.45;
+    const shOffY = mode === "sunset" ? 0.55 : 0.48;
+    const shAlpha = mode === "night" ? 0.28 : 0.16;
+    drawQuad3D(
+      cam,
+      [houseBounds.x0 + shOffX, houseBounds.y0 + shOffY, 0.108],
+      [houseBounds.x1 + shOffX, houseBounds.y0 + shOffY, 0.108],
+      [houseBounds.x1 + shOffX, houseBounds.y1 + shOffY, 0.108],
+      [houseBounds.x0 + shOffX, houseBounds.y1 + shOffY, 0.108],
+      `rgba(15, 23, 42, ${shAlpha})`
+    );
+  }
+
+  // Construye toda la geometría 3D de la vivienda con acabados por piso y nivel
+  function buildHouse(list, cam, sunDir, mode, m, bounds) {
+    const pal = getLevelPalette(m.level);
+    const floorH = m.level === "lujo" ? 1.08 : m.level === "moderado" ? 1.02 : 0.96;
+    const zStart = 0.10;
+    const { x0, x1, y0, y1, sx, sy, doorX } = bounds;
+
+    // Bloques no solapados según la forma
+    let blocks = [];
+    if (m.shape === "rect") {
+      blocks = [{ x0, y0, x1, y1, isMainFront: true }];
+    } else if (m.shape === "l") {
+      const yMid = y0 + sy * 0.48;
+      blocks = [
+        { x0, y0, x1, y1: yMid, isMainFront: true },
+        { x0, y0: yMid, x1: x0 + sx * 0.54, y1, isMainFront: false }
+      ];
+    } else {
+      const yMid = y0 + sy * 0.42;
+      blocks = [
+        { x0, y0, x1, y1: yMid, isMainFront: true },
+        { x0, y0: yMid, x1: x0 + sx * 0.34, y1, isMainFront: false },
+        { x0: x1 - sx * 0.34, y0: yMid, x1, y1, isMainFront: false }
+      ];
+    }
+
+    // Por cada bloque y cada piso, generamos muros + detalles coplanares
+    blocks.forEach(b => {
+      const bw = b.x1 - b.x0;
+      const bd = b.y1 - b.y0;
+
+      for (let f = 0; f < m.floors; f++) {
+        const z0 = zStart + f * floorH;
+        const z1 = z0 + floorH;
+        const isTop = f === m.floors - 1;
+
+        const wallColor = (m.level === "moderado" && f > 0) ? pal.wallAccent : pal.wall;
+
+        pushBox(
+          list, cam, sunDir, mode,
+          b.x0, b.y0, z0, b.x1, b.y1, z1,
+          {
+            front: wallColor,
+            back: wallColor,
+            left: wallColor,
+            right: wallColor,
+            top: isTop ? pal.roof : null
+          },
+          pal.stroke,
+          (faceId) => {
+            // Zócalo inferior en el piso 1
+            const drawPlinthAndMoldings = (origin, uAxis, vAxis, span) => {
+              const pt = (u, z, off = 0.008) => [
+                origin[0] + uAxis[0] * u + vAxis[0] * off,
+                origin[1] + uAxis[1] * u + vAxis[1] * off,
+                z
+              ];
+              if (f === 0) {
+                const ph = m.level === "sencillo" ? 0.14 : 0.20;
+                drawQuad3D(cam, pt(0, z0), pt(span, z0), pt(span, z0 + ph), pt(0, z0 + ph), shadeHex(pal.plinth, [vAxis[0], vAxis[1], 0], sunDir, mode));
+              }
+              // Losa/moldura divisoria entre pisos
+              if (f > 0) {
+                drawQuad3D(cam, pt(0, z0 - 0.03, 0.012), pt(span, z0 - 0.03, 0.012), pt(span, z0 + 0.04, 0.012), pt(0, z0 + 0.04, 0.012), shadeHex(pal.slab, [vAxis[0], vAxis[1], 0], sunDir, mode));
+              }
+              // Remate superior de fachada (cornisa / fascia)
+              if (isTop) {
+                const fh = m.level === "lujo" ? 0.11 : 0.09;
+                drawQuad3D(cam, pt(0, z1 - fh, 0.012), pt(span, z1 - fh, 0.012), pt(span, z1, 0.012), pt(0, z1, 0.012), shadeHex(pal.fascia, [vAxis[0], vAxis[1], 0], sunDir, mode));
+              }
+            };
+
+            if (faceId === "front" && b.isMainFront) {
+              const origin = [b.x0, b.y0, 0];
+              const uAxis = [1, 0, 0];
+              const vAxis = [0, -1, 0];
+              drawPlinthAndMoldings(origin, uAxis, vAxis, bw);
+
+              // Listones de madera decorativos en Nivel Lujo
+              if (m.level === "lujo") {
+                const panelStart = bw * 0.04;
+                const panelEnd = bw * 0.22;
+                for (let s = 0; s < 5; s++) {
+                  const su0 = panelStart + s * ((panelEnd - panelStart) / 5);
+                  const su1 = su0 + ((panelEnd - panelStart) / 5) * 0.62;
+                  drawQuad3D(
+                    cam,
+                    [b.x0 + su0, b.y0 - 0.012, z0 + 0.22],
+                    [b.x0 + su1, b.y0 - 0.012, z0 + 0.22],
+                    [b.x0 + su1, b.y0 - 0.012, z1 - 0.12],
+                    [b.x0 + su0, b.y0 - 0.012, z1 - 0.12],
+                    shadeHex(pal.wood, [0, -1, 0], sunDir, mode)
+                  );
+                }
+              }
+
+              // Puerta y ventanas frontales
+              const doorU = doorX - b.x0;
+              if (f === 0) {
+                drawDoorOnWall(cam, origin, uAxis, vAxis, doorU, z0 + 0.02, pal, m.level, mode);
+
+                // Ventana principal derecha
+                const winU0 = Math.max(doorU + 0.48, bw * 0.46);
+                const winU1 = bw * 0.90;
+                if (winU1 - winU0 > 0.35) {
+                  const wz0 = m.level === "lujo" ? z0 + 0.22 : z0 + 0.32;
+                  const wz1 = m.level === "lujo" ? z1 - 0.14 : z1 - 0.20;
+                  drawWindowOnWall(cam, origin, uAxis, vAxis, winU0, winU1, wz0, wz1, pal, m.level, mode, true);
+                }
+              } else {
+                // Pisos superiores: ventanas amplias según categoría
+                const cols = bw > 3.5 ? 3 : 2;
+                const startFrac = m.level === "lujo" ? 0.26 : 0.08;
+                const usable = bw * (0.92 - startFrac);
+                for (let k = 0; k < cols; k++) {
+                  const wu0 = bw * startFrac + k * (usable / cols) + 0.08;
+                  const wu1 = bw * startFrac + (k + 1) * (usable / cols) - 0.08;
+                  if (wu1 - wu0 < 0.25) continue;
+                  const wz0 = m.level === "lujo" ? z0 + 0.12 : m.level === "moderado" ? z0 + 0.24 : z0 + 0.32;
+                  const wz1 = m.level === "lujo" ? z1 - 0.14 : z1 - 0.20;
+                  drawWindowOnWall(cam, origin, uAxis, vAxis, wu0, wu1, wz0, wz1, pal, m.level, mode, m.level !== "sencillo");
+                }
+              }
+            } else if (faceId === "right" || faceId === "left") {
+              const isR = faceId === "right";
+              const origin = isR ? [b.x1, b.y0, 0] : [b.x0, b.y1, 0];
+              const uAxis = isR ? [0, 1, 0] : [0, -1, 0];
+              const vAxis = isR ? [1, 0, 0] : [-1, 0, 0];
+              drawPlinthAndMoldings(origin, uAxis, vAxis, bd);
+
+              // Ventanas laterales
+              if (bd > 0.95) {
+                const count = bd > 2.4 ? 2 : 1;
+                for (let k = 0; k < count; k++) {
+                  const wu0 = bd * 0.14 + k * ((bd * 0.72) / count) + 0.06;
+                  const wu1 = bd * 0.14 + (k + 1) * ((bd * 0.72) / count) - 0.06;
+                  const wz0 = m.level === "lujo" ? z0 + 0.20 : z0 + 0.34;
+                  const wz1 = m.level === "lujo" ? z1 - 0.15 : z1 - 0.22;
+                  drawWindowOnWall(cam, origin, uAxis, vAxis, wu0, wu1, wz0, wz1, pal, m.level, mode, m.level === "lujo");
+                }
+              }
+            } else if (faceId === "back") {
+              const origin = [b.x1, b.y1, 0];
+              const uAxis = [-1, 0, 0];
+              const vAxis = [0, 1, 0];
+              drawPlinthAndMoldings(origin, uAxis, vAxis, bw);
+
+              if (bw > 1.0) {
+                const count = bw > 2.6 ? 2 : 1;
+                for (let k = 0; k < count; k++) {
+                  const wu0 = bw * 0.12 + k * ((bw * 0.76) / count) + 0.07;
+                  const wu1 = bw * 0.12 + (k + 1) * ((bw * 0.76) / count) - 0.07;
+                  const wz0 = m.level === "lujo" ? z0 + 0.18 : z0 + 0.34;
+                  const wz1 = m.level === "lujo" ? z1 - 0.15 : z1 - 0.22;
+                  drawWindowOnWall(cam, origin, uAxis, vAxis, wu0, wu1, wz0, wz1, pal, m.level, mode, m.level === "lujo");
+                }
+              }
+            }
+          }
+        );
+      }
+    });
+
+    // Elementos arquitectónicos sobresalientes según nivel (voladizo, balcones, pérgola)
+    const zRoof = zStart + m.floors * floorH;
+
+    // Marquesina / voladizo sobre puerta principal
+    if (m.level === "moderado" || m.level === "lujo") {
+      const cw = m.level === "lujo" ? 0.62 : 0.44;
+      const cd = m.level === "lujo" ? 0.56 : 0.38;
+      const cz = zStart + floorH - 0.08;
+      pushBox(
+        list, cam, sunDir, mode,
+        doorX - cw, y0 - cd, cz,
+        doorX + cw, y0, cz + 0.09,
+        { side: pal.fascia, top: pal.roof },
+        pal.stroke
+      );
+    }
+
+    // Balcones en pisos superiores (Moderado y Lujo)
+    if (m.floors >= 2 && (m.level === "moderado" || m.level === "lujo")) {
+      const balX0 = x0 + sx * 0.44;
+      const balX1 = x1 - sx * 0.08;
+      const balDepth = m.level === "lujo" ? 0.48 : 0.34;
+
+      for (let f = 1; f < m.floors; f++) {
+        const bz = zStart + f * floorH;
+        // Losa del balcón
+        pushBox(
+          list, cam, sunDir, mode,
+          balX0, y0 - balDepth, bz - 0.05,
+          balX1, y0, bz + 0.04,
+          { side: pal.fascia, top: pal.slab },
+          pal.stroke
+        );
+
+        // Baranda (vidrio templado en Lujo / metálica en Moderado)
+        const railH = 0.32;
+        const railDepth = vecDot(vecSub([(balX0 + balX1) * 0.5, y0 - balDepth, bz + railH * 0.5], cam.eye), cam.forward);
+        list.push({
+          depth: railDepth - 0.08,
+          draw: () => {
+            if (m.level === "lujo") {
+              const glass = mode === "night" ? "rgba(180, 225, 245, 0.36)" : "rgba(130, 185, 215, 0.42)";
+              drawQuad3D(cam, [balX0, y0 - balDepth, bz + 0.04], [balX1, y0 - balDepth, bz + 0.04], [balX1, y0 - balDepth, bz + railH], [balX0, y0 - balDepth, bz + railH], glass, "#1e293b", 1.2);
+              drawQuad3D(cam, [balX0, y0 - balDepth, bz + 0.04], [balX0, y0, bz + 0.04], [balX0, y0, bz + railH], [balX0, y0 - balDepth, bz + railH], glass, "#1e293b", 1);
+              drawQuad3D(cam, [balX1, y0 - balDepth, bz + 0.04], [balX1, y0, bz + 0.04], [balX1, y0, bz + railH], [balX1, y0 - balDepth, bz + railH], glass, "#1e293b", 1);
+            } else {
+              // Baranda metálica con parales
+              const pL = cam.project([balX0, y0 - balDepth, bz + railH]);
+              const pR = cam.project([balX1, y0 - balDepth, bz + railH]);
+              ctx.strokeStyle = "#1e293b";
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(pL.x, pL.y);
+              ctx.lineTo(pR.x, pR.y);
+              ctx.stroke();
+              for (let k = 0; k <= 5; k++) {
+                const bx = balX0 + (balX1 - balX0) * (k / 5);
+                const a = cam.project([bx, y0 - balDepth, bz + 0.04]);
+                const b = cam.project([bx, y0 - balDepth, bz + railH]);
+                ctx.lineWidth = 1.2;
+                ctx.beginPath();
+                ctx.moveTo(a.x, a.y);
+                ctx.lineTo(b.x, b.y);
+                ctx.stroke();
+              }
+            }
+          }
+        });
+      }
+    }
+
+    // Detalles de cubierta según el nivel
+    const frontBlockY1 = m.shape === "rect" ? y1 : (m.shape === "l" ? y0 + sy * 0.48 : y0 + sy * 0.42);
+
+    if (m.level === "sencillo") {
+      // Pequeño volumen de tanque/acceso en cubierta
+      pushBox(
+        list, cam, sunDir, mode,
+        x0 + sx * 0.14, y0 + (frontBlockY1 - y0) * 0.25, zRoof,
+        x0 + sx * 0.34, y0 + (frontBlockY1 - y0) * 0.58, zRoof + 0.32,
+        { side: "#d7cfc0", top: "#b5694e" },
+        pal.stroke
+      );
+    } else if (m.level === "moderado") {
+      // Claraboya moderna en cubierta
+      pushBox(
+        list, cam, sunDir, mode,
+        x0 + sx * 0.28, y0 + (frontBlockY1 - y0) * 0.26, zRoof,
+        x0 + sx * 0.66, y0 + (frontBlockY1 - y0) * 0.68, zRoof + 0.14,
+        { side: "#334155", top: "#6e9eb8" },
+        pal.stroke
+      );
+    } else {
+      // Lujo: Pérgola arquitectónica en madera sobre la terraza superior
+      const pgX0 = x0 + sx * 0.16;
+      const pgX1 = x0 + sx * 0.78;
+      const pgY0 = y0 + 0.16;
+      const pgY1 = Math.max(pgY0 + 0.55, frontBlockY1 - 0.16);
+      const pgH = 0.52;
+
+      // 4 columnas oscuras
+      const colPts = [[pgX0, pgY0], [pgX1, pgY0], [pgX0, pgY1], [pgX1, pgY1]];
+      colPts.forEach(([cx, cy]) => {
+        pushBox(list, cam, sunDir, mode, cx - 0.04, cy - 0.04, zRoof, cx + 0.04, cy + 0.04, zRoof + pgH, { side: "#1e293b", top: "#1e293b" });
+      });
+
+      // Vigas de madera superiores
+      const slats = 6;
+      for (let i = 0; i < slats; i++) {
+        const bx = pgX0 + ((pgX1 - pgX0) * i) / (slats - 1);
+        pushBox(
+          list, cam, sunDir, mode,
+          bx - 0.04, pgY0 - 0.04, zRoof + pgH,
+          bx + 0.04, pgY1 + 0.04, zRoof + pgH + 0.07,
+          { side: pal.woodDark, top: pal.wood }
+        );
+      }
+    }
+  }
+
+  function computeHouseBounds(m) {
+    const footprint = Math.sqrt(m.area / m.floors);
+    // Mapeo suave para que 20 m² a 1000 m² luzcan proporcionados dentro del lote
+    const t = Math.max(0, Math.min(1, (footprint - 2.6) / 26));
+    const sx = 2.25 + Math.pow(t, 0.72) * 2.85;
+    const sy = 1.75 + Math.pow(t, 0.72) * 2.05;
+    const cx = -0.35;
+    const cy = 0.65;
+    const x0 = cx - sx * 0.5;
+    const x1 = cx + sx * 0.5;
+    const y0 = cy - sy * 0.5;
+    const y1 = cy + sy * 0.5;
+    const doorX = x0 + sx * (m.level === "lujo" ? 0.34 : 0.28);
+
+    return { x0, x1, y0, y1, sx, sy, doorX };
+  }
+
+  function resizeCanvas() {
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function renderScene() {
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (!w || !h) return;
+
+    drawSky(w, h, lightMode);
+
+    const cam = createCamera(w, h);
+    const sunDir = getSunDir(lightMode);
+    const m = currentModel;
+    const bounds = computeHouseBounds(m);
+
+    // 1. Entorno urbano horizontal (avenida, calle, cebras, andenes, lote, piscina, sombra)
+    drawUrbanGround(cam, sunDir, lightMode, m, bounds);
+
+    // 2. Objetos 3D ordenados por profundidad
+    const drawList = [];
+
+    // Vivienda y sus detalles arquitectónicos
+    buildHouse(drawList, cam, sunDir, lightMode, m, bounds);
+
+    // Pilares perimetrales bajos en la esquina frontal del lote (Moderado y Lujo)
+    if (m.level !== "sencillo") {
+      const pillarCol = m.level === "lujo" ? "#363e4a" : "#64748b";
+      [[-4.1, -1.9], [3.65, -1.9]].forEach(([px, py]) => {
+        pushBox(drawList, cam, sunDir, lightMode, px - 0.1, py - 0.1, 0.095, px + 0.1, py + 0.1, 0.52, { side: pillarCol, top: "#d4b47c" });
+      });
+    }
+
+    // Automóvil estacionado en el garaje (Moderado y Lujo)
+    if (m.level !== "sencillo") {
+      const carColor = m.level === "lujo" ? "#1e293b" : "#475569";
+      pushCar(drawList, cam, sunDir, lightMode, 2.8, -0.35, 0.10, 1.25, 0.60, 0.44, "y", 0, carColor);
+    }
+
+    // Árboles urbanos
+    trees.forEach(tr => pushTree(drawList, cam, sunDir, lightMode, tr));
+
+    // Postes de alumbrado
+    lamps.forEach(lp => pushLamp(drawList, cam, lightMode, lp));
+
+    // Tráfico en la avenida y calle secundaria
+    vehicles.forEach(v => {
+      if (v.road === "avenue") {
+        pushCar(drawList, cam, sunDir, lightMode, v.pos, v.lane, 0.01, v.len, v.wid, v.h, "x", v.dir, v.color);
+      } else {
+        pushCar(drawList, cam, sunDir, lightMode, v.lane, v.pos, 0.01, v.len, v.wid, v.h, "y", v.dir, v.color);
+      }
+    });
+
+    // Ordenar del fondo hacia el frente (mayor profundidad primero)
+    drawList.sort((a, b) => b.depth - a.depth);
+    for (let i = 0; i < drawList.length; i++) {
+      drawList[i].draw();
+    }
+  }
+
+  function animate(now) {
+    const dt = Math.min(0.05, (now - lastFrame) / 1000);
+    lastFrame = now;
+    animTime += dt;
+
+    if (autoOrbit && !dragging) {
+      targetYaw += dt * 0.26;
+    }
+
+    // Interpolación suave de cámara
+    yaw += (targetYaw - yaw) * Math.min(1, dt * 8.5);
+    pitch += (targetPitch - pitch) * Math.min(1, dt * 8.5);
+    zoom += (targetZoom - zoom) * Math.min(1, dt * 8.5);
+
+    // Movimiento de vehículos
+    if (trafficOn) {
+      for (const v of vehicles) {
+        v.pos += v.dir * v.speed * dt;
+        if (v.road === "avenue") {
+          if (v.dir > 0 && v.pos > 11.2) v.pos = -11.2;
+          if (v.dir < 0 && v.pos < -11.2) v.pos = 11.2;
+        } else {
+          if (v.pos > 7.6) v.pos = -9.4;
+        }
+      }
+    }
+
+    renderScene();
+    requestAnimationFrame(animate);
+  }
+
+  function syncAndUpdate() {
+    updateBudget(getModel());
+  }
+
+  // Eventos de formulario
+  $("updateBtn").addEventListener("click", syncAndUpdate);
+
+  $("areaRange").addEventListener("input", e => {
+    $("area").value = e.target.value;
+    syncAndUpdate();
+  });
+
+  ["location", "area", "floors", "shape", "unitPrice", "contingency", "design", "aiu"].forEach(id => {
+    $(id).addEventListener("input", syncAndUpdate);
+    $(id).addEventListener("change", syncAndUpdate);
+  });
+
+  document.querySelectorAll('input[name="level"]').forEach(el => {
+    el.addEventListener("change", () => {
+      $("unitPrice").value = defaultPrices[el.value];
+      syncAndUpdate();
+    });
+  });
+
+  $("resetBtn").addEventListener("click", () => {
+    $("location").value = "Santa Marta, Colombia";
+    $("area").value = 120;
+    $("areaRange").value = 120;
+    $("floors").value = "2";
+    $("shape").value = "rect";
+    $("unitPrice").value = defaultPrices.sencillo;
+    $("contingency").value = 5;
+    $("design").value = 4;
+    $("aiu").value = 10;
+    document.querySelector('input[name="level"][value="sencillo"]').checked = true;
+
+    targetYaw = 0.62;
+    targetPitch = 0.44;
+    targetZoom = 1.05;
+    syncAndUpdate();
+  });
+
+  // Controles de cámara e iluminación
+  document.querySelectorAll("[data-cam]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-cam]").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      const mode = btn.dataset.cam;
+      if (mode === "iso") {
+        targetYaw = 0.62;
+        targetPitch = 0.44;
+        targetZoom = 1.05;
+      } else if (mode === "front") {
+        targetYaw = 0.02;
+        targetPitch = 0.18;
+        targetZoom = 1.22;
+      } else if (mode === "aerial") {
+        targetYaw = 0.42;
+        targetPitch = 1.12;
+        targetZoom = 0.92;
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-light]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-light]").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      lightMode = btn.dataset.light;
+    });
+  });
+
+  $("toggleOrbit").addEventListener("click", e => {
+    autoOrbit = !autoOrbit;
+    e.currentTarget.classList.toggle("active", autoOrbit);
+  });
+
+  $("toggleTraffic").addEventListener("click", e => {
+    trafficOn = !trafficOn;
+    e.currentTarget.classList.toggle("active", trafficOn);
+  });
+
+  $("zoomIn").addEventListener("click", () => {
+    targetZoom = Math.min(1.9, targetZoom * 1.14);
+  });
+
+  $("zoomOut").addEventListener("click", () => {
+    targetZoom = Math.max(0.6, targetZoom * 0.88);
+  });
+
+  $("homeView").addEventListener("click", () => {
+    targetYaw = 0.62;
+    targetPitch = 0.44;
+    targetZoom = 1.05;
+  });
+
+  $("expandViewer").addEventListener("click", e => {
+    const card = $("viewerCard");
+    const expanded = card.classList.toggle("expanded");
+    e.currentTarget.textContent = expanded ? "Reducir" : "Ampliar";
+    setTimeout(resizeCanvas, 20);
+  });
+
+  // Interacción con ratón y pantalla táctil sobre el Canvas
+  canvas.addEventListener("pointerdown", e => {
+    dragging = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+  });
+
+  canvas.addEventListener("pointermove", e => {
+    if (!dragging) return;
+    targetYaw -= (e.clientX - lastX) * 0.0085;
+    targetPitch = Math.max(0.14, Math.min(1.32, targetPitch + (e.clientY - lastY) * 0.0065));
+    lastX = e.clientX;
+    lastY = e.clientY;
+  });
+
+  canvas.addEventListener("pointerup", () => { dragging = false; });
+  canvas.addEventListener("pointercancel", () => { dragging = false; });
+
+  canvas.addEventListener("wheel", e => {
+    e.preventDefault();
+    targetZoom = Math.max(0.6, Math.min(1.9, targetZoom * (e.deltaY < 0 ? 1.08 : 0.92)));
+  }, { passive: false });
+
+  window.addEventListener("resize", resizeCanvas);
+
+  // Inicialización
+  resizeCanvas();
+  syncAndUpdate();
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>
